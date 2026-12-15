@@ -205,10 +205,30 @@ func buildListMessage(text, footer, listButton string, choices []menuChoice) *wa
 }
 
 // sendInteractive envia com o nó <biz> que faz o WhatsApp mostrar os botões.
-func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
+// format escolhe a variante do envio (para testes; padrão BUTTONS_FORMAT ou "a"):
+//
+//	a: interactive + <biz> completo (quality_control) + <bot biz_bot=1>
+//	b: igual ao a, sem o <bot>
+//	c: interactive dentro de viewOnceMessage + <biz> simples + <bot>
+//	d: interactive + <biz> simples (sem quality_control) + <bot>
+//	e: ButtonsMessage antigo (o whatsmeow põe o <biz> sozinho)
+func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, msg *waE2E.Message, format ...string) (whatsmeow.SendResponse, error) {
+	f := strings.ToLower(env("BUTTONS_FORMAT", "a"))
+	if len(format) > 0 && format[0] != "" {
+		f = strings.ToLower(format[0])
+	}
+	interactive := waBinary.Node{
+		Tag:   "interactive",
+		Attrs: waBinary.Attrs{"type": "native_flow", "v": "1"},
+		Content: []waBinary.Node{{
+			Tag:   "native_flow",
+			Attrs: waBinary.Attrs{"v": "9", "name": "mixed"},
+		}},
+	}
+	simpleBiz := waBinary.Node{Tag: "biz", Content: []waBinary.Node{interactive}}
 	decision := make([]byte, 20)
 	_, _ = rand.Read(decision)
-	nodes := []waBinary.Node{{
+	fullBiz := waBinary.Node{
 		Tag: "biz",
 		Attrs: waBinary.Attrs{
 			"actual_actors":   "2",
@@ -216,14 +236,7 @@ func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, m
 			"privacy_mode_ts": strconv.FormatInt(time.Now().Unix(), 10),
 		},
 		Content: []waBinary.Node{
-			{
-				Tag:   "interactive",
-				Attrs: waBinary.Attrs{"type": "native_flow", "v": "1"},
-				Content: []waBinary.Node{{
-					Tag:   "native_flow",
-					Attrs: waBinary.Attrs{"v": "9", "name": "mixed"},
-				}},
-			},
+			interactive,
 			{
 				Tag:   "quality_control",
 				Attrs: waBinary.Attrs{"decision_id": hex.EncodeToString(decision), "source_type": "third_party"},
@@ -233,11 +246,56 @@ func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, m
 				}},
 			},
 		},
-	}}
-	if to.Server == types.DefaultUserServer || to.Server == types.HiddenUserServer {
+	}
+	bot := to.Server == types.DefaultUserServer || to.Server == types.HiddenUserServer
+	var nodes []waBinary.Node
+	switch f {
+	case "b":
+		nodes, bot = []waBinary.Node{fullBiz}, false
+	case "c":
+		msg = &waE2E.Message{ViewOnceMessage: &waE2E.FutureProofMessage{Message: msg}}
+		nodes = []waBinary.Node{simpleBiz}
+	case "d":
+		nodes = []waBinary.Node{simpleBiz}
+	case "e":
+		msg = legacyButtons(msg)
+		nodes = nil
+	default:
+		nodes = []waBinary.Node{fullBiz}
+	}
+	if bot {
 		nodes = append(nodes, waBinary.Node{Tag: "bot", Attrs: waBinary.Attrs{"biz_bot": "1"}})
 	}
-	return cli.SendMessage(ctx, to, msg, whatsmeow.SendRequestExtra{AdditionalNodes: &nodes})
+	extra := whatsmeow.SendRequestExtra{}
+	if len(nodes) > 0 {
+		extra.AdditionalNodes = &nodes
+	}
+	return cli.SendMessage(ctx, to, msg, extra)
+}
+
+// legacyButtons converte os botões de resposta para o ButtonsMessage antigo.
+func legacyButtons(msg *waE2E.Message) *waE2E.Message {
+	im := msg.GetInteractiveMessage()
+	bm := &waE2E.ButtonsMessage{
+		ContentText: proto.String(im.GetBody().GetText()),
+		FooterText:  proto.String(im.GetFooter().GetText()),
+		HeaderType:  waE2E.ButtonsMessage_EMPTY.Enum(),
+	}
+	for _, b := range im.GetNativeFlowMessage().GetButtons() {
+		var p map[string]any
+		_ = json.Unmarshal([]byte(b.GetButtonParamsJSON()), &p)
+		id, _ := p["id"].(string)
+		txt, _ := p["display_text"].(string)
+		if txt == "" {
+			txt, _ = p["title"].(string)
+		}
+		bm.Buttons = append(bm.Buttons, &waE2E.ButtonsMessage_Button{
+			ButtonID:   proto.String(id),
+			ButtonText: &waE2E.ButtonsMessage_Button_ButtonText{DisplayText: proto.String(txt)},
+			Type:       waE2E.ButtonsMessage_Button_RESPONSE.Enum(),
+		})
+	}
+	return &waE2E.Message{ButtonsMessage: bm}
 }
 
 // interactiveReply lê o clique num botão ou lista: devolve o id e o texto do botão.

@@ -669,6 +669,7 @@ func (a *API) uazSendMenu(w http.ResponseWriter, r *http.Request, inst *Instance
 		Choices         []any  `json:"choices"`
 		SelectableCount int    `json:"selectableCount"`
 		Delay           int    `json:"delay"`
+		Format          string `json:"format"` // variante do envio de botões (testes)
 	}
 	if err := decode(r, &body); err != nil {
 		uazErr(w, 400, err.Error())
@@ -721,7 +722,7 @@ func (a *API) uazSendMenu(w http.ResponseWriter, r *http.Request, inst *Instance
 		if typ == "list" {
 			msg = buildListMessage(body.Text, body.FooterText, body.ListButton, choices)
 		}
-		resp, err := sendInteractive(r.Context(), cli, jid, msg)
+		resp, err := sendInteractive(r.Context(), cli, jid, msg, body.Format)
 		if err == nil {
 			log.Printf("[uazapi] %s interativo enviado para %s (id %s)", typ, jid, resp.ID)
 			uazReply(w, inst, 200, map[string]any{"id": resp.ID, "to": jid.String(), "timestamp": float64(resp.Timestamp.Unix())},
