@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ type Instance struct {
 	qrAt     time.Time
 	token    string
 	pairing  bool
+	pairAt   time.Time // quando a sessão de pareamento atual começou
+	pairCode string    // código de 8 caracteres ativo (conexão sem QR)
+	gen      int       // muda a cada nova sessão de pareamento
 	lastErr  string
 	campaign *Campaign
 }
@@ -57,6 +61,7 @@ type InstanceStatus struct {
 	Webhook   string `json:"webhook,omitempty"`
 	Token     string `json:"token"`
 	LastError string `json:"lastError,omitempty"`
+	PairCode  string `json:"pairCode,omitempty"` // código para "Conectar com número de telefone"
 }
 
 type Manager struct {
@@ -359,6 +364,9 @@ func (i *Instance) Status() InstanceStatus {
 		LastError: i.lastErr,
 		PushName:  cli.Store.PushName,
 	}
+	if !st.LoggedIn {
+		st.PairCode = i.pairCode
+	}
 	if cli.Store.ID != nil {
 		st.JID = cli.Store.ID.ToNonAD().String()
 		st.Phone = cli.Store.ID.User
@@ -393,7 +401,11 @@ func (i *Instance) Connect() error {
 	}
 	i.mu.Lock()
 	i.pairing = true
+	i.pairAt = time.Now()
+	i.pairCode = ""
 	i.lastErr = ""
+	i.gen++
+	gen := i.gen
 	i.mu.Unlock()
 	if err := cli.Connect(); err != nil {
 		log.Printf("[%s] erro ao conectar: %v", i.Name, err)
@@ -406,17 +418,21 @@ func (i *Instance) Connect() error {
 	go func() {
 		for evt := range qrChan {
 			i.mu.Lock()
+			if i.gen != gen { // sessão antiga (foi reiniciada): ignora
+				i.mu.Unlock()
+				continue
+			}
 			switch evt.Event {
 			case whatsmeow.QRChannelEventCode:
 				i.qr = evt.Code
 				i.qrAt = time.Now()
 				log.Printf("[%s] QR Code pronto, abra o painel para escanear", i.Name)
 			case "success":
-				i.qr, i.pairing = "", false
-				log.Printf("[%s] QR escaneado com sucesso", i.Name)
+				i.qr, i.pairing, i.pairCode = "", false, ""
+				log.Printf("[%s] pareado com sucesso", i.Name)
 			default: // timeout, erro etc.
 				log.Printf("[%s] pareamento encerrado: %s %v", i.Name, evt.Event, evt.Error)
-				i.qr, i.pairing = "", false
+				i.qr, i.pairing, i.pairCode = "", false, ""
 				if evt.Error != nil {
 					i.lastErr = evt.Error.Error()
 				} else {
@@ -428,8 +444,10 @@ func (i *Instance) Connect() error {
 		// Só derruba a conexão se NÃO pareou. Depois do pareamento o WhatsApp
 		// fecha e reabre a conexão sozinho (erro 515), e não podemos atrapalhar isso.
 		if cli.Store.ID == nil {
-			cli.Disconnect()
-		} else if !cli.IsConnected() {
+			if i.Client() == cli {
+				cli.Disconnect()
+			}
+		} else if i.Client() == cli && !cli.IsConnected() {
 			time.Sleep(3 * time.Second)
 			if !cli.IsConnected() {
 				log.Printf("[%s] reconectando após o pareamento...", i.Name)
@@ -454,11 +472,42 @@ func (i *Instance) QR(wait time.Duration) string {
 	}
 }
 
-// PairCode pareia via código de 8 dígitos (alternativa ao QR Code).
+// NormalizePhone deixa só os dígitos e põe o 55 (Brasil) se faltar o código do país.
+func NormalizePhone(phone string) string {
+	d := onlyDigits(phone)
+	d = strings.TrimLeft(d, "0")
+	if len(d) == 10 || len(d) == 11 { // DDD + número, sem país
+		d = "55" + d
+	}
+	return d
+}
+
+// PairCode pareia via código de 8 caracteres (alternativa ao QR Code):
+// no celular, WhatsApp > Aparelhos conectados > Conectar aparelho >
+// "Conectar com número de telefone" e digitar o código.
 func (i *Instance) PairCode(ctx context.Context, phone string) (string, error) {
+	phone = NormalizePhone(phone)
+	if len(phone) < 12 {
+		return "", errors.New("número inválido: use DDD + número, ex: 11999999999")
+	}
 	cli := i.Client()
 	if cli.Store.ID != nil {
 		return "", errors.New("instância já está pareada")
+	}
+	// Se já existe uma sessão de QR aberta há um tempo, começa outra do zero
+	// para o código valer pelo tempo máximo (a sessão expira em ~2,5 min).
+	i.mu.RLock()
+	old := cli.IsConnected() && time.Since(i.pairAt) > 30*time.Second
+	i.mu.RUnlock()
+	if old {
+		log.Printf("[%s] reiniciando a sessão de pareamento para gerar o código", i.Name)
+		cli.Disconnect()
+		i.setClient(cli.Store) // mesmo device (ainda não pareado), cliente novo
+		i.mu.Lock()
+		i.qr, i.pairing, i.pairCode = "", false, ""
+		i.gen++
+		i.mu.Unlock()
+		cli = i.Client()
 	}
 	if !cli.IsConnected() {
 		if err := i.Connect(); err != nil {
@@ -467,7 +516,15 @@ func (i *Instance) PairCode(ctx context.Context, phone string) (string, error) {
 		// Espera o primeiro QR para garantir que o websocket está pronto.
 		i.QR(15 * time.Second)
 	}
-	return cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome ("+i.mgr.cfg.DeviceName+")")
+	code, err := cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome ("+i.mgr.cfg.DeviceName+")")
+	if err != nil {
+		return "", err
+	}
+	i.mu.Lock()
+	i.pairCode = code
+	i.mu.Unlock()
+	log.Printf("[%s] código de pareamento gerado para %s", i.Name, phone)
+	return code, nil
 }
 
 func (i *Instance) Logout(ctx context.Context) error {
@@ -487,7 +544,8 @@ func (i *Instance) resetDevice() {
 	i.saveJID("")
 	i.setClient(i.mgr.container.NewDevice())
 	i.mu.Lock()
-	i.qr, i.pairing = "", false
+	i.qr, i.pairing, i.pairCode = "", false, ""
+	i.gen++
 	i.mu.Unlock()
 }
 

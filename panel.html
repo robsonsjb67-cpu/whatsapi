@@ -21,6 +21,7 @@
   .badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:var(--line); }
   .badge.connected { background:#1e8e3e; color:#fff; } .badge.qr { background:#f0a500; color:#000; }
   .muted { color:var(--muted); font-size:13px; }
+  .paircode { font:700 34px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing:4px; background:#fff; color:#111; padding:14px 18px; border-radius:8px; text-align:center; border:2px dashed var(--accent); }
   img.qr { width:260px; height:260px; background:#fff; padding:8px; border-radius:8px; }
   #msg { min-height:20px; }
   label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
@@ -178,6 +179,13 @@ async function createInst() {
 async function act(name, what) {
   try {
     if (what === 'connect') await api('POST', `/instances/${name}/connect`);
+    if (what === 'paircode') {
+      const phone = prompt('Número do WhatsApp que vai conectar (com DDD).\nEx: 11999999999', '');
+      if (!phone) return;
+      msg('Gerando o código... aguarde uns segundos.');
+      const r = await api('POST', `/instances/${name}/paircode`, { phone });
+      msg('Código gerado: ' + fmtCode(r.code) + '. No celular: WhatsApp > Aparelhos conectados > Conectar aparelho > Conectar com número de telefone.');
+    }
     if (what === 'logout') await api('POST', `/instances/${name}/logout`);
     if (what === 'delete') { if (!confirm('Apagar a instância ' + name + '?')) return; await api('DELETE', `/instances/${name}`); }
     if (what === 'token') {
@@ -192,6 +200,7 @@ async function act(name, what) {
     refresh();
   } catch (e) { msg(e.message); }
 }
+function fmtCode(c) { c = String(c || ''); return c.length === 8 ? c.slice(0, 4) + '-' + c.slice(4) : c; }
 async function copyKey(k) {
   try { await navigator.clipboard.writeText(k); msg('Chave copiada.'); } catch (e) { prompt('Copie a chave:', k); }
 }
@@ -238,13 +247,17 @@ async function refresh() {
         ${i.lastError ? `<div class="muted" style="color:var(--danger)">${esc(i.lastError)}</div>` : ''}
         <div class="row" style="margin-top:10px">
           ${i.loggedIn ? `<button class="sec" onclick="act('${esc(i.name)}','logout')">Desconectar número</button>`
-                       : `<button onclick="act('${esc(i.name)}','connect')">Conectar / novo QR</button>`}
+                       : `<button onclick="act('${esc(i.name)}','connect')">Conectar / novo QR</button>
+                          <button onclick="act('${esc(i.name)}','paircode')">Conectar com código (sem QR)</button>`}
           <button class="sec" onclick="act('${esc(i.name)}','webhook')">Webhook</button>
           <button class="danger" onclick="act('${esc(i.name)}','delete')">Apagar</button>
         </div>
       </div>
-      <div>${i.status === 'connecting' ? '<div class="muted">Gerando QR Code...</div>' : ''}${i.status === 'qr' ? `<img class="qr" alt="QR Code" src="/instances/${esc(i.name)}/qr?format=png&token=${encodeURIComponent(token)}&t=${Date.now()}">
-        <div class="muted">WhatsApp &gt; Aparelhos conectados &gt; Conectar aparelho</div>` : ''}</div>
+      <div>${i.pairCode && !i.loggedIn ? `<div class="muted">Digite este código no celular:</div>
+        <div class="paircode">${esc(fmtCode(i.pairCode))}</div>
+        <div class="muted" style="max-width:280px;margin-top:6px">WhatsApp &gt; Aparelhos conectados &gt; Conectar aparelho &gt; <b>Conectar com número de telefone</b>. Vale por uns 2 minutos; se expirar, gere outro.</div>`
+      : `${i.status === 'connecting' ? '<div class="muted">Gerando QR Code...</div>' : ''}${i.status === 'qr' ? `<img class="qr" alt="QR Code" src="/instances/${esc(i.name)}/qr?format=png&token=${encodeURIComponent(token)}&t=${Date.now()}">
+        <div class="muted">WhatsApp &gt; Aparelhos conectados &gt; Conectar aparelho</div>` : ''}`}</div>
     </div>`).join('');
 }
 (async () => { if (!token) await autoLogin(); refresh(); setInterval(refresh, 4000); })();

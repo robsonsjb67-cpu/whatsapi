@@ -85,6 +85,10 @@ O QR muda a cada ~20s; atualize a página se expirar. Sem `format=png` a respost
 ```bash
 curl -X POST $API/instances/principal/paircode -H "token: $TOKEN" -d '{"phone":"5511999999999"}'
 ```
+No celular: WhatsApp > Aparelhos conectados > Conectar aparelho > **Conectar com número de telefone** e digite o código.
+No painel tem o botão **Conectar com código (sem QR)**, que pede o número e mostra o código grande.
+O número pode vir com ou sem 55 (`11999999999` vira `5511999999999`). O código vale por uns 2 minutos e
+também aparece em `GET /instances/{name}` no campo `pairCode`.
 
 4. Confira: `curl $API/instances/principal -H "token: $TOKEN"` → `"status":"connected"`.
 

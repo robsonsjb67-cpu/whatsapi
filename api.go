@@ -365,7 +365,11 @@ func (a *API) pairCode(w http.ResponseWriter, r *http.Request, inst *Instance) {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"code": code, "message": "No celular: Aparelhos conectados > Conectar com número de telefone"})
+	writeJSON(w, 200, map[string]any{
+		"code":    code,
+		"phone":   NormalizePhone(body.Phone),
+		"message": "No celular: WhatsApp > Aparelhos conectados > Conectar aparelho > Conectar com número de telefone, e digite o código",
+	})
 }
 
 func (a *API) logout(w http.ResponseWriter, r *http.Request, inst *Instance) {

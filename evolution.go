@@ -223,7 +223,7 @@ func evoQR(inst *Instance) map[string]any {
 		return map[string]any{"code": qr, "count": 1}
 	}
 	return map[string]any{
-		"pairingCode": nil,
+		"pairingCode": evoPair(inst),
 		"code":        qr,
 		"base64":      "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),
 		"count":       1,
@@ -316,4 +316,11 @@ func (a *API) evoWebhook(w http.ResponseWriter, r *http.Request, inst *Instance)
 		return
 	}
 	writeJSON(w, 201, map[string]any{"webhook": map[string]any{"instanceName": inst.Name, "url": url, "enabled": url != ""}})
+}
+
+func evoPair(inst *Instance) any {
+	if c := inst.Status().PairCode; c != "" {
+		return c
+	}
+	return nil
 }

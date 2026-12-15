@@ -286,6 +286,9 @@ func uazInstance(inst *Instance) map[string]any {
 	if status == "connecting" {
 		qr = qrDataURL(inst.QR(0))
 		pair = uazGet(inst.Name).paircode
+		if pair == "" {
+			pair = st.PairCode
+		}
 	}
 	return map[string]any{
 		"id":                   inst.Name,
