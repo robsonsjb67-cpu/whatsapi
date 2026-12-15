@@ -183,7 +183,9 @@ async function act(name, what) {
       const phone = prompt('Número do WhatsApp que vai conectar (com DDD).\nEx: 11999999999', '');
       if (!phone) return;
       msg('Gerando o código... aguarde uns segundos.');
-      const r = await api('POST', `/instances/${name}/paircode`, { phone });
+      let r;
+      try { r = await api('POST', `/instances/${name}/paircode`, { phone }); }
+      catch (e) { msg('Erro ao gerar o código: ' + e.message); alert('Erro ao gerar o código: ' + e.message); return; }
       msg('Código gerado: ' + fmtCode(r.code) + '. No celular: WhatsApp > Aparelhos conectados > Conectar aparelho > Conectar com número de telefone.');
     }
     if (what === 'logout') await api('POST', `/instances/${name}/logout`);

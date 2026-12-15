@@ -516,8 +516,12 @@ func (i *Instance) PairCode(ctx context.Context, phone string) (string, error) {
 		// Espera o primeiro QR para garantir que o websocket está pronto.
 		i.QR(15 * time.Second)
 	}
-	code, err := cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome ("+i.mgr.cfg.DeviceName+")")
+	// O WhatsApp só aceita nomes no formato "Navegador (Sistema)" com nomes
+	// conhecidos; qualquer outro (ex.: "Chrome (Agendamento)") volta erro 400.
+	code, err := cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Windows)")
 	if err != nil {
+		log.Printf("[%s] erro ao gerar código de pareamento: %v", i.Name, err)
+		i.setErr(fmt.Errorf("código de pareamento: %w", err))
 		return "", err
 	}
 	i.mu.Lock()
