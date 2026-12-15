@@ -156,6 +156,23 @@ Aceita o cabeçalho `apikey` (o mesmo token) e as rotas com ou sem `/v1`:
 
 Se o número estiver desconectado, o envio responde 500 com `"Connection Closed"`, igual à Evolution.
 
+## Compatível com uazapi
+
+Sistemas feitos para a uazapi (uazapiGO v2) funcionam só trocando a URL e o token.
+Use a **chave da instância** no cabeçalho `token` e o **token principal** no cabeçalho `admintoken`.
+
+| Rota uazapi | O que faz |
+|---|---|
+| `POST /send/text` | texto (`number`, `text`, `delay`, `replyid`, `mentions`) |
+| `POST /send/media` | mídia (`number`, `type`, `file` URL ou base64, `text`, `docName`) |
+| `POST /send/location` | localização |
+| `POST /send/menu` | enquete (`type: poll`); botões e listas viram texto com opções numeradas |
+| `POST /message/react`, `POST /message/presence`, `POST /chat/check` | reação, "digitando...", checar números |
+| `POST /instance/connect`, `GET /instance/status` | QR code / código de pareamento e status |
+| `POST /instance/disconnect`, `DELETE /instance` | desconectar / apagar |
+| `POST /instance/create` (ou `/instance/init`), `GET /instance/all` | criar e listar (cabeçalho `admintoken`) |
+| `GET /webhook`, `POST /webhook` | webhook no formato da uazapi (separado do webhook normal) |
+
 ## Disparo automático
 
 Pelo painel (seção "Disparo automático") ou pela API:

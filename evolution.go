@@ -21,7 +21,7 @@ func (a *API) registerEvolution(mux *http.ServeMux) {
 	for _, p := range []string{"", "/v1"} {
 		mux.HandleFunc("POST "+p+"/message/sendText/{name}", a.auth(a.evoInstance(a.evoSendText)))
 		mux.HandleFunc("POST "+p+"/message/sendMedia/{name}", a.auth(a.evoInstance(a.evoSendMedia)))
-		mux.HandleFunc("POST "+p+"/instance/create", a.adminOnly(a.evoCreate))
+		mux.HandleFunc("POST "+p+"/instance/create", a.uazOrEvo(a.adminOnly(a.evoCreate))) // uazapi também usa esta rota (uazapi.go)
 		mux.HandleFunc("GET "+p+"/instance/fetchInstances", a.auth(a.evoFetch))
 		mux.HandleFunc("GET "+p+"/instance/connect/{name}", a.auth(a.evoInstance(a.evoConnect)))
 		mux.HandleFunc("GET "+p+"/instance/connectionState/{name}", a.auth(a.evoInstance(a.evoState)))

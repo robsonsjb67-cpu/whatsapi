@@ -111,6 +111,9 @@ func NewManager(ctx context.Context, cfg Config) (*Manager, error) {
 	if err = m.loadAll(ctx); err != nil {
 		return nil, err
 	}
+	if err = uazLoad(ctx, m); err != nil { // webhooks no formato uazapi (uazapi.go)
+		return nil, err
+	}
 	return m, nil
 }
 
@@ -262,6 +265,7 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 	m.mu.Lock()
 	delete(m.instances, name)
 	m.mu.Unlock()
+	uazForget(ctx, m, name)
 	_, err = m.db.ExecContext(ctx, `DELETE FROM api_instances WHERE name = $1`, name)
 	return err
 }
@@ -488,6 +492,7 @@ func (i *Instance) resetDevice() {
 }
 
 func (i *Instance) handleEvent(rawEvt any) {
+	i.uazEvent(rawEvt) // webhook no formato uazapi, se configurado (uazapi.go)
 	switch evt := rawEvt.(type) {
 	case *events.PairSuccess:
 		log.Printf("[%s] pareado com %s", i.Name, evt.ID)

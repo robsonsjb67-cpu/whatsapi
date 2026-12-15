@@ -49,6 +49,7 @@ func NewRouter(mgr *Manager, cfg Config) http.Handler {
 		writeJSON(w, 200, map[string]any{"token": a.cfg.APIToken})
 	})
 	a.registerEvolution(mux)
+	a.registerUazapi(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
