@@ -50,6 +50,7 @@ func NewRouter(mgr *Manager, cfg Config) http.Handler {
 	})
 	a.registerEvolution(mux)
 	a.registerUazapi(mux)
+	a.registerEvolutionButtons(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})

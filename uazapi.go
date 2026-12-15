@@ -657,14 +657,15 @@ func (a *API) uazSendLocation(w http.ResponseWriter, r *http.Request, inst *Inst
 	})
 }
 
-// uazSendMenu: enquete (poll) é enviada de verdade. Botões, listas e carrossel não
-// funcionam de forma confiável em contas comuns, então viram texto com as opções numeradas.
+// uazSendMenu: enquete (poll) usa a enquete do WhatsApp. Botões e listas são enviados como
+// mensagem interativa de verdade (uazbuttons.go); se o WhatsApp recusar, viram texto numerado.
 func (a *API) uazSendMenu(w http.ResponseWriter, r *http.Request, inst *Instance) {
 	var body struct {
 		Number          string `json:"number"`
 		Type            string `json:"type"`
 		Text            string `json:"text"`
 		FooterText      string `json:"footerText"`
+		ListButton      string `json:"listButton"`
 		Choices         []any  `json:"choices"`
 		SelectableCount int    `json:"selectableCount"`
 		Delay           int    `json:"delay"`
@@ -682,30 +683,20 @@ func (a *API) uazSendMenu(w http.ResponseWriter, r *http.Request, inst *Instance
 		uazErr(w, 500, "WhatsApp client is not connected")
 		return
 	}
+	choices := parseMenuChoices(body.Choices)
 	var opts []string
-	for _, c := range body.Choices {
-		var label string
-		switch v := c.(type) {
-		case string:
-			label = v
-		case map[string]any:
-			label, _ = v["text"].(string)
-			if label == "" {
-				label, _ = v["title"].(string)
-			}
+	for _, c := range choices {
+		if !c.Section {
+			opts = append(opts, c.Text)
 		}
-		label = strings.TrimSpace(strings.SplitN(label, "|", 2)[0])
-		if label == "" || (strings.HasPrefix(label, "[") && strings.HasSuffix(label, "]")) {
-			continue // vazio ou título de seção de lista
-		}
-		opts = append(opts, label)
 	}
 	if len(opts) == 0 {
 		uazErr(w, 400, "Missing choices")
 		return
 	}
 	uazTyping(r.Context(), inst, body.Number, body.Delay, types.ChatPresenceMediaText)
-	if strings.ToLower(body.Type) == "poll" {
+	typ := strings.ToLower(body.Type)
+	if typ == "poll" {
 		jid, err := resolveJID(r.Context(), cli, body.Number)
 		if err != nil {
 			uazErr(w, 400, err.Error())
@@ -720,17 +711,28 @@ func (a *API) uazSendMenu(w http.ResponseWriter, r *http.Request, inst *Instance
 			"PollCreationMessage", body.Text, map[string]any{"name": body.Text, "options": opts})
 		return
 	}
-	var sb strings.Builder
-	sb.WriteString(body.Text)
-	sb.WriteString("\n")
-	for i, o := range opts {
-		fmt.Fprintf(&sb, "\n*%d.* %s", i+1, o)
+	if (typ == "button" || typ == "list") && interactiveEnabled() {
+		jid, err := resolveJID(r.Context(), cli, body.Number)
+		if err != nil {
+			uazErr(w, 400, err.Error())
+			return
+		}
+		var msg = buildButtonsMessage(body.Text, body.FooterText, choices)
+		if typ == "list" {
+			msg = buildListMessage(body.Text, body.FooterText, body.ListButton, choices)
+		}
+		resp, err := sendInteractive(r.Context(), cli, jid, msg)
+		if err == nil {
+			log.Printf("[uazapi] %s interativo enviado para %s (id %s)", typ, jid, resp.ID)
+			uazReply(w, inst, 200, map[string]any{"id": resp.ID, "to": jid.String(), "timestamp": float64(resp.Timestamp.Unix())},
+				"InteractiveMessage", body.Text, map[string]any{"text": body.Text, "choices": opts})
+			return
+		}
+		log.Printf("[uazapi] WhatsApp recusou o %s interativo (%v); enviando como texto numerado", typ, err)
 	}
-	if body.FooterText != "" {
-		sb.WriteString("\n\n_" + body.FooterText + "_")
-	}
-	code, out := callNative(a.sendText, r, inst, map[string]any{"to": body.Number, "text": sb.String()})
-	uazReply(w, inst, code, out, "ExtendedTextMessage", sb.String(), nil)
+	text := numberedMenuText(body.Text, body.FooterText, opts)
+	code, out := callNative(a.sendText, r, inst, map[string]any{"to": body.Number, "text": text})
+	uazReply(w, inst, code, out, "ExtendedTextMessage", text, nil)
 }
 
 func (a *API) uazReact(w http.ResponseWriter, r *http.Request, inst *Instance) {
@@ -1041,6 +1043,8 @@ func (i *Instance) uazSendMessageEvent(wh *uazWebhook, evt *events.Message) {
 	msgType := "Conversation"
 	if m := evt.Message; m.GetExtendedTextMessage() != nil {
 		msgType = "ExtendedTextMessage"
+	} else if m.GetInteractiveResponseMessage() != nil {
+		msgType = "InteractiveResponseMessage"
 	} else if m.GetPollUpdateMessage() != nil {
 		msgType = "PollUpdateMessage"
 	} else if t, ok := uazMsgTypes[typ]; ok {

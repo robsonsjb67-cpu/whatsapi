@@ -159,6 +159,11 @@ func (i *Instance) messagePayload(evt *events.Message) map[string]any {
 		data["type"] = "button_reply"
 		data["buttonId"] = msg.GetButtonsResponseMessage().GetSelectedButtonID()
 		data["text"] = msg.GetButtonsResponseMessage().GetSelectedDisplayText()
+	case msg.GetInteractiveResponseMessage() != nil: // clique em botão/lista interativo
+		id, text, _ := interactiveReply(msg)
+		data["type"] = "button_reply"
+		data["buttonId"] = id
+		data["text"] = text
 	case msg.GetListResponseMessage() != nil:
 		data["type"] = "list_reply"
 		data["rowId"] = msg.GetListResponseMessage().GetSingleSelectReply().GetSelectedRowID()
