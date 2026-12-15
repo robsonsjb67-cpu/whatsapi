@@ -929,6 +929,13 @@ func contains(list []string, s string) bool {
 // uazEvent é chamado para cada evento do WhatsApp; só faz algo se a instância
 // tiver um webhook no formato uazapi configurado.
 func (i *Instance) uazEvent(rawEvt any) {
+	if m, ok := rawEvt.(*events.Message); ok {
+		if id, text, ok := interactiveReply(m.Message); ok {
+			log.Printf("[botão] %s: clique de %s em %q (id %q)", i.Name, m.Info.Sender.ToNonAD(), text, id)
+		} else if br := m.Message.GetButtonsResponseMessage(); br != nil {
+			log.Printf("[botão] %s: clique de %s em %q (id %q)", i.Name, m.Info.Sender.ToNonAD(), br.GetSelectedDisplayText(), br.GetSelectedButtonID())
+		}
+	}
 	wh := uazWebhookOf(i.Name)
 	if wh == nil || !wh.Enabled || wh.URL == "" {
 		return

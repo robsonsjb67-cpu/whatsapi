@@ -205,7 +205,7 @@ func buildListMessage(text, footer, listButton string, choices []menuChoice) *wa
 }
 
 // sendInteractive envia com o nó <biz> que faz o WhatsApp mostrar os botões.
-// format escolhe a variante do envio (para testes; padrão BUTTONS_FORMAT ou "a"):
+// format escolhe a variante do envio (padrão BUTTONS_FORMAT ou "b", a que apareceu no celular nos testes):
 //
 //	a: interactive + <biz> completo (quality_control) + <bot biz_bot=1>
 //	b: igual ao a, sem o <bot>
@@ -213,7 +213,7 @@ func buildListMessage(text, footer, listButton string, choices []menuChoice) *wa
 //	d: interactive + <biz> simples (sem quality_control) + <bot>
 //	e: ButtonsMessage antigo (o whatsmeow põe o <biz> sozinho)
 func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, msg *waE2E.Message, format ...string) (whatsmeow.SendResponse, error) {
-	f := strings.ToLower(env("BUTTONS_FORMAT", "a"))
+	f := strings.ToLower(env("BUTTONS_FORMAT", "b"))
 	if len(format) > 0 && format[0] != "" {
 		f = strings.ToLower(format[0])
 	}
@@ -260,8 +260,10 @@ func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, m
 	case "e":
 		msg = legacyButtons(msg)
 		nodes = nil
-	default:
+	case "a":
 		nodes = []waBinary.Node{fullBiz}
+	default: // "b"
+		nodes, bot = []waBinary.Node{fullBiz}, false
 	}
 	if bot {
 		nodes = append(nodes, waBinary.Node{Tag: "bot", Attrs: waBinary.Attrs{"biz_bot": "1"}})
