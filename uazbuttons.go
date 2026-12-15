@@ -205,7 +205,7 @@ func buildListMessage(text, footer, listButton string, choices []menuChoice) *wa
 }
 
 // sendInteractive envia com o nó <biz> que faz o WhatsApp mostrar os botões.
-// format escolhe a variante do envio (padrão BUTTONS_FORMAT ou "b", a que apareceu no celular nos testes):
+// format escolhe a variante do envio (padrão BUTTONS_FORMAT ou "f": a que aparece e deixa tocar, nos testes):
 //
 //	a: interactive + <biz> completo (quality_control) + <bot biz_bot=1>
 //	b: igual ao a, sem o <bot>
@@ -214,7 +214,7 @@ func buildListMessage(text, footer, listButton string, choices []menuChoice) *wa
 //	e: ButtonsMessage antigo (o whatsmeow põe o <biz> sozinho)
 //	f: viewOnce + <biz> completo, sem <bot>;  g: viewOnce + <biz> simples, sem <bot>;  h: viewOnce + <biz> completo + <bot>
 func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, msg *waE2E.Message, format ...string) (whatsmeow.SendResponse, error) {
-	f := strings.ToLower(env("BUTTONS_FORMAT", "b"))
+	f := strings.ToLower(env("BUTTONS_FORMAT", "f"))
 	if len(format) > 0 && format[0] != "" {
 		f = strings.ToLower(format[0])
 	}
@@ -272,7 +272,8 @@ func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, m
 		nodes = []waBinary.Node{fullBiz}
 	case "a":
 		nodes = []waBinary.Node{fullBiz}
-	default: // "b"
+	default: // "f"
+		msg = &waE2E.Message{ViewOnceMessage: &waE2E.FutureProofMessage{Message: msg}}
 		nodes, bot = []waBinary.Node{fullBiz}, false
 	}
 	if bot {
