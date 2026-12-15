@@ -212,6 +212,7 @@ func buildListMessage(text, footer, listButton string, choices []menuChoice) *wa
 //	c: interactive dentro de viewOnceMessage + <biz> simples + <bot>
 //	d: interactive + <biz> simples (sem quality_control) + <bot>
 //	e: ButtonsMessage antigo (o whatsmeow põe o <biz> sozinho)
+//	f: viewOnce + <biz> completo, sem <bot>;  g: viewOnce + <biz> simples, sem <bot>;  h: viewOnce + <biz> completo + <bot>
 func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, msg *waE2E.Message, format ...string) (whatsmeow.SendResponse, error) {
 	f := strings.ToLower(env("BUTTONS_FORMAT", "b"))
 	if len(format) > 0 && format[0] != "" {
@@ -260,6 +261,15 @@ func sendInteractive(ctx context.Context, cli *whatsmeow.Client, to types.JID, m
 	case "e":
 		msg = legacyButtons(msg)
 		nodes = nil
+	case "f": // viewOnce + <biz> completo, sem <bot>
+		msg = &waE2E.Message{ViewOnceMessage: &waE2E.FutureProofMessage{Message: msg}}
+		nodes, bot = []waBinary.Node{fullBiz}, false
+	case "g": // viewOnce + <biz> simples, sem <bot>
+		msg = &waE2E.Message{ViewOnceMessage: &waE2E.FutureProofMessage{Message: msg}}
+		nodes, bot = []waBinary.Node{simpleBiz}, false
+	case "h": // viewOnce + <biz> completo + <bot>
+		msg = &waE2E.Message{ViewOnceMessage: &waE2E.FutureProofMessage{Message: msg}}
+		nodes = []waBinary.Node{fullBiz}
 	case "a":
 		nodes = []waBinary.Node{fullBiz}
 	default: // "b"
